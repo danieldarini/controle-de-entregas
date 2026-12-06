@@ -55,7 +55,7 @@ button{border:0;border-radius:11px;padding:11px 14px;font:650 13px system-ui;cur
    <div class="field"><label for="stops">Paradas</label><input id="stops" type="number" min="0" step="1" inputmode="numeric" placeholder="0" required></div>
    <div class="field full"><label for="failures">Falhas</label><input id="failures" type="number" min="0" step="1" inputmode="numeric" placeholder="0" required></div>
   </div>
-  <div class="calc"><span>Valor do dia (R$ 2,00 por parada)</span><strong id="dailyValue">R$ 0,00</strong></div>
+  <div class="calc"><span>Valor do dia: +R$ 2 por parada e −R$ 2 por falha</span><strong id="dailyValue">R$ 0,00</strong></div>
   <button class="primary" type="submit" id="saveBtn">Salvar lançamento</button>
   <button class="ghost hidden" type="button" id="cancelEdit" style="width:100%;margin-top:8px">Cancelar edição</button>
  </form>
@@ -77,24 +77,26 @@ function persist(){localStorage.setItem(KEY,JSON.stringify(db));render()}
 function monthOf(s){return s.slice(0,7)}
 function periodKey(date){const [y,m,d]=date.split('-').map(Number);return d<=15?`${y}-${String(m).padStart(2,'0')}-A`:`${y}-${String(m).padStart(2,'0')}-B`}
 function periodInfo(key){const [ys,ms,half]=key.split('-');let y=+ys,m=+ms;let start,end,payY=y,payM=m,payDay=25;if(half==='A'){start=1;end=15}else{start=16;end=new Date(y,m,0).getDate();const nxt=new Date(y,m,1);payY=nxt.getFullYear();payM=nxt.getMonth()+1;payDay=10}return {key,startDate:`${ys}-${ms}-${String(start).padStart(2,'0')}`,endDate:`${ys}-${ms}-${String(end).padStart(2,'0')}`,label:`${String(start).padStart(2,'0')} a ${String(end).padStart(2,'0')}/${ms}/${ys}`,pay:`${String(payDay).padStart(2,'0')}/${String(payM).padStart(2,'0')}/${payY}`,title:half==='A'?'1ª quinzena':'2ª quinzena'}}
-function sumFor(key){return db.entries.filter(e=>periodKey(e.date)===key).reduce((a,e)=>a+Number(e.stops||0)*RATE,0)}
+function dailyEarning(e){return (Number(e.stops||0)-Number(e.failures||0))*RATE}
+function sumFor(key){return db.entries.filter(e=>periodKey(e.date)===key).reduce((a,e)=>a+dailyEarning(e),0)}
 function monthEntries(){const m=$('monthFilter').value;return db.entries.filter(e=>monthOf(e.date)===m).sort((a,b)=>b.date.localeCompare(a.date))}
 function render(){
  const m=$('monthFilter').value||dateLocal().slice(0,7), es=db.entries.filter(e=>monthOf(e.date)===m);
- $('monthMoney').textContent=money(es.reduce((a,e)=>a+e.stops*RATE,0));
+ $('monthMoney').textContent=money(es.reduce((a,e)=>a+dailyEarning(e),0));
  $('monthStops').textContent=es.reduce((a,e)=>a+Number(e.stops),0).toLocaleString('pt-BR');
  $('monthPackages').textContent=es.reduce((a,e)=>a+Number(e.packages),0).toLocaleString('pt-BR');
  $('monthFails').textContent=es.reduce((a,e)=>a+Number(e.failures),0).toLocaleString('pt-BR');
  const [y,mo]=m.split('-').map(Number), prev=new Date(y,mo-2,1), prevKey=`${prev.getFullYear()}-${String(prev.getMonth()+1).padStart(2,'0')}-B`;
  const keys=[`${m}-A`,`${m}-B`,prevKey];
  $('periodCards').innerHTML=keys.map((k,i)=>{const p=periodInfo(k),v=sumFor(k),paid=!!db.payments[k];return `<div class="period"><strong>${p.title}</strong><div class="amount">${money(v)}</div><small>${p.label}<br>Recebimento: ${p.pay}</small><br><span class="pill ${paid?'paid':'pending'}">${paid?'RECEBIDO':'PENDENTE'}</span></div>`}).join('');
- const list=monthEntries();$('entriesList').innerHTML=list.length?list.map(e=>`<div class="entry"><div><strong>${fmtDate(e.date)}</strong><div class="detail">${e.packages} pacotes · ${e.stops} paradas · ${e.failures} falhas</div></div><div class="right"><div class="value">${money(e.stops*RATE)}</div><button class="secondary" onclick="editEntry('${e.date}')">Editar</button> <button class="danger" onclick="deleteEntry('${e.date}')">Excluir</button></div></div>`).join(''):'<div class="empty">Nenhum lançamento neste mês.</div>';
+ const list=monthEntries();$('entriesList').innerHTML=list.length?list.map(e=>`<div class="entry"><div><strong>${fmtDate(e.date)}</strong><div class="detail">${e.packages} pacotes · ${e.stops} paradas · ${e.failures} falhas</div></div><div class="right"><div class="value">${money(dailyEarning(e))}</div><button class="secondary" onclick="editEntry('${e.date}')">Editar</button> <button class="danger" onclick="deleteEntry('${e.date}')">Excluir</button></div></div>`).join(''):'<div class="empty">Nenhum lançamento neste mês.</div>';
  const payKeys=Object.keys(db.payments).concat(db.entries.map(e=>periodKey(e.date))).filter((v,i,a)=>a.indexOf(v)===i).sort().reverse();
  $('paymentsList').innerHTML=payKeys.length?payKeys.map(k=>{const p=periodInfo(k),v=sumFor(k),paid=!!db.payments[k];return `<div class="entry"><div><strong>${p.title} · ${p.label}</strong><div class="detail">Previsão: dia ${p.pay}</div><div class="value">${money(v)}</div></div><div class="right"><span class="pill ${paid?'paid':'pending'}">${paid?'RECEBIDO':'PENDENTE'}</span><br><button class="${paid?'secondary':'primary'}" style="margin-top:7px" onclick="togglePaid('${k}')">${paid?'Desmarcar':'Marcar recebido'}</button></div></div>`}).join(''):'<div class="empty">Seus períodos aparecerão aqui após os primeiros lançamentos.</div>';
 }
 function resetForm(){editing=null;$('entryForm').reset();$('date').value=dateLocal();$('formTitle').textContent='Novo lançamento';$('saveBtn').textContent='Salvar lançamento';$('cancelEdit').classList.add('hidden');calc()}
-function calc(){$('dailyValue').textContent=money((Number($('stops').value)||0)*RATE)}
+function calc(){$('dailyValue').textContent=money(((Number($('stops').value)||0)-(Number($('failures').value)||0))*RATE)}
 $('stops').addEventListener('input',calc);
+$('failures').addEventListener('input',calc);
 $('entryForm').addEventListener('submit',ev=>{ev.preventDefault();const date=$('date').value;if(!date)return;const obj={date,packages:Number($('packages').value),stops:Number($('stops').value),failures:Number($('failures').value)};if([obj.packages,obj.stops,obj.failures].some(n=>!Number.isInteger(n)||n<0)){alert('Informe apenas números inteiros iguais ou maiores que zero.');return}const idx=db.entries.findIndex(e=>e.date===date);if(idx>=0&&date!==editing&&!confirm('Já existe um lançamento nesta data. Deseja substituí-lo?'))return;if(editing&&editing!==date)db.entries=db.entries.filter(e=>e.date!==editing);const old=db.entries.findIndex(e=>e.date===date);if(old>=0)db.entries[old]=obj;else db.entries.push(obj);db.entries.sort((a,b)=>a.date.localeCompare(b.date));$('monthFilter').value=monthOf(date);persist();resetForm();switchTab('history')});
 function editEntry(date){const e=db.entries.find(x=>x.date===date);if(!e)return;editing=date;$('date').value=e.date;$('packages').value=e.packages;$('stops').value=e.stops;$('failures').value=e.failures;$('formTitle').textContent='Editar lançamento';$('saveBtn').textContent='Salvar alterações';$('cancelEdit').classList.remove('hidden');calc();switchTab('register')}
 function deleteEntry(date){if(!confirm('Excluir o lançamento de '+fmtDate(date)+'?'))return;db.entries=db.entries.filter(e=>e.date!==date);persist()}
@@ -104,7 +106,7 @@ function switchTab(tab){document.querySelectorAll('.tab').forEach(b=>b.classList
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.tab)));
 $('monthFilter').addEventListener('change',render);
 $('exportBtn').onclick=()=>{const blob=new Blob([JSON.stringify(db,null,2)],{type:'application/json'});download(blob,`backup-entregas-${dateLocal()}.json`)};
-$('csvBtn').onclick=()=>{const rows=[['Data','Pacotes','Paradas','Falhas','Valor (R$)','Quinzena','Previsão pagamento','Recebido'],...db.entries.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(e=>{const k=periodKey(e.date),p=periodInfo(k);return [e.date,e.packages,e.stops,e.failures,(e.stops*RATE).toFixed(2).replace('.',','),p.title,p.pay,db.payments[k]?'Sim':'Não']})];const csv='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('\n');download(new Blob([csv],{type:'text/csv;charset=utf-8'}),`entregas-${dateLocal()}.csv`)};
+$('csvBtn').onclick=()=>{const rows=[['Data','Pacotes','Paradas','Falhas','Valor (R$)','Quinzena','Previsão pagamento','Recebido'],...db.entries.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(e=>{const k=periodKey(e.date),p=periodInfo(k);return [e.date,e.packages,e.stops,e.failures,dailyEarning(e).toFixed(2).replace('.',','),p.title,p.pay,db.payments[k]?'Sim':'Não']})];const csv='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('\n');download(new Blob([csv],{type:'text/csv;charset=utf-8'}),`entregas-${dateLocal()}.csv`)};
 function download(blob,name){const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 $('importFile').addEventListener('change',async ev=>{const f=ev.target.files[0];if(!f)return;try{const x=JSON.parse(await f.text());if(!Array.isArray(x.entries)||!x.payments||typeof x.payments!=='object')throw Error();if(!confirm('Isso substituirá todos os lançamentos atuais. Continuar?'))return;db={entries:x.entries,payments:x.payments};persist();alert('Backup restaurado com sucesso.')}catch(e){alert('Arquivo inválido. Selecione um backup JSON exportado por este aplicativo.')}ev.target.value=''});
 load();$('monthFilter').value=dateLocal().slice(0,7);$('date').value=dateLocal();calc();render();
