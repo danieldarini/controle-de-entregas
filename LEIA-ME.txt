@@ -1,0 +1,26 @@
+# Controle de Entregas (PWA offline)
+
+## O que está incluído
+- Cadastro diário de data, pacotes, paradas e falhas.
+- Cálculo automático: R$ 2,00 por parada.
+- Resumo mensal e apuração quinzenal.
+- Pagamento dos dias 1–15 previsto para dia 25 do mesmo mês.
+- Pagamento dos dias 16 ao último dia do mês previsto para dia 10 do mês seguinte.
+- Histórico com edição e exclusão.
+- Marcação de pagamentos recebidos.
+- Exportação de backup JSON e planilha CSV; restauração de backup.
+- Armazenamento local no navegador, sem conta ou servidor de dados.
+
+## Como instalar no Android
+Um PWA instalável precisa ser aberto por um endereço HTTPS (ou localhost). Não basta abrir o `index.html` diretamente como arquivo.
+
+1. Publique o conteúdo desta pasta em um serviço de hospedagem estática HTTPS (por exemplo, GitHub Pages ou Netlify).
+2. Abra o endereço publicado no Chrome do Android.
+3. No menu ⋮ do Chrome, escolha **Instalar app** ou **Adicionar à tela inicial**.
+4. Abra o ícone instalado. Depois da primeira carga, o aplicativo pode funcionar sem internet.
+
+## Importante
+- Os dados ficam no armazenamento do navegador/aplicativo neste aparelho. Limpar os dados do navegador pode apagá-los.
+- Faça backup em **Backup dos dados** com frequência e guarde o JSON em outro local.
+- Para usar em outro celular, instale o app e restaure o arquivo JSON.
+- O aplicativo considera um lançamento por dia. Se cadastrar novamente a mesma data, será perguntado se deseja substituir o registro.
