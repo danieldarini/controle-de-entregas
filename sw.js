@@ -1,5 +1,5 @@
 
-const CACHE = 'controle-entregas-cache-v3';
+const CACHE = 'controle-entregas-cache-v4';
 
 const FILES = [
   './',
@@ -37,9 +37,11 @@ self.addEventListener('fetch', event => {
 
       return fetch(event.request).then(response => {
         const copy = response.clone();
+
         caches.open(CACHE).then(cache =>
           cache.put(event.request, copy)
         );
+
         return response;
       }).catch(() => caches.match('./index.html'));
     })
