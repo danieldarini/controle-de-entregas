@@ -1,5 +1,5 @@
 
-const CACHE = 'controle-entregas-cache-v2';
+const CACHE = 'controle-entregas-cache-v3';
 
 const FILES = [
   './',
