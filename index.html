@@ -73,27 +73,58 @@ button{border:0;border-radius:11px;padding:11px 14px;font:650 13px system-ui;cur
  </form>
  <p class="notice" id="settingsStatus" style="margin-bottom:0">Valores atuais aplicáveis aos próximos lançamentos.</p>
 </section>
-<section id="backup" class="panel hidden"><h2>Backup dos dados</h2><p class="notice">Seus lançamentos e configurações ficam salvos neste aparelho. Exporte uma cópia de segurança regularmente, especialmente antes de trocar de celular ou limpar os dados do navegador.</p><div class="toolbar"><button class="secondary" id="exportBtn">Exportar backup</button><button class="secondary" id="csvBtn">Exportar CSV</button></div><div class="field" style="margin-top:15px"><label for="importFile">Restaurar backup (.json)</label><input id="importFile" type="file" accept=".json,application/json"></div><p class="notice">A restauração substitui os dados atuais pelos dados do arquivo escolhido.</p></section>
+<section id="backup" class="panel hidden"><h2>Proteção e backup dos dados</h2><p class="notice">O aplicativo salva os dados automaticamente no armazenamento principal e mantém cópias internas de segurança neste aparelho. Você também pode exportar um arquivo JSON para a pasta Downloads.</p><div class="calc" style="display:block"><span id="backupStatus">Verificando proteção local…</span></div><div class="toolbar"><button class="primary" id="backupNowBtn">Criar cópia local agora</button><button class="secondary" id="exportBtn">Exportar arquivo JSON</button><button class="secondary" id="csvBtn">Exportar CSV</button></div><div class="field" style="margin-top:15px"><label for="importFile">Restaurar backup (.json)</label><input id="importFile" type="file" accept=".json,application/json"></div><p class="notice">A restauração substitui os dados atuais pelos dados do arquivo escolhido. Guarde o arquivo JSON em outro local seguro, como Downloads ou um computador.</p><p class="notice" style="color:var(--yellow)">Importante: se você limpar os dados/armazenamento do navegador ou desinstalar e apagar os dados do app, as cópias internas também podem ser apagadas. Nenhum salvamento apenas local oferece garantia absoluta.</p></section>
 <footer class="notice" style="text-align:center;margin:18px 4px">Os dados ficam armazenados localmente neste navegador. Não há conta nem envio para servidores.</footer>
 </div>
 <script>
 const DEFAULT_PACKAGE_RATE=2, DEFAULT_FAILURE_RATE=2, KEY='controle-entregas-v1';
 let db={entries:[],payments:{},settings:{packageRate:DEFAULT_PACKAGE_RATE,failureRate:DEFAULT_FAILURE_RATE}}, editing=null;
+const BACKUP_DB='controle-entregas-backup-v1', BACKUP_STORE='snapshots', MAX_LOCAL_SNAPSHOTS=10;
 const $=id=>document.getElementById(id);
 const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const dateLocal=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 const fmtDate=s=>new Date(s+'T12:00:00').toLocaleDateString('pt-BR');
-function load(){
+function openBackupDB(){
+ return new Promise((resolve,reject)=>{
+  if(!('indexedDB' in window)){reject(new Error('Armazenamento de backup não disponível neste navegador.'));return}
+  const req=indexedDB.open(BACKUP_DB,1);
+  req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains(BACKUP_STORE))d.createObjectStore(BACKUP_STORE,{keyPath:'id'})};
+  req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error('Falha ao abrir backup local.'));
+ });
+}
+function readLocalSnapshots(){
+ return openBackupDB().then(d=>new Promise((resolve,reject)=>{
+  const tx=d.transaction(BACKUP_STORE,'readonly'),req=tx.objectStore(BACKUP_STORE).getAll();
+  req.onsuccess=()=>resolve((req.result||[]).sort((a,b)=>String(b.savedAt).localeCompare(String(a.savedAt))));
+  req.onerror=()=>reject(req.error||new Error('Falha ao ler cópias locais.'));
+ }));
+}
+async function saveLocalBackup(){
+ const snapshot={entries:db.entries,payments:db.payments,settings:db.settings};
+ const d=await openBackupDB();
+ await new Promise((resolve,reject)=>{
+  const tx=d.transaction(BACKUP_STORE,'readwrite'),store=tx.objectStore(BACKUP_STORE);
+  store.put({id:`${Date.now()}-${Math.random().toString(36).slice(2)}`,savedAt:new Date().toISOString(),data:snapshot});
+  const all=store.getAll();all.onsuccess=()=>{const items=(all.result||[]).sort((a,b)=>String(b.savedAt).localeCompare(String(a.savedAt)));items.slice(MAX_LOCAL_SNAPSHOTS).forEach(item=>store.delete(item.id))};
+  tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error||new Error('Falha ao gravar cópia local.'));tx.onabort=()=>reject(tx.error||new Error('Gravação local cancelada.'));
+ });
+ const el=$('backupStatus');if(el)el.textContent=`Cópia automática protegida neste aparelho. Última cópia: ${new Date().toLocaleString('pt-BR')}. Até ${MAX_LOCAL_SNAPSHOTS} versões são mantidas.`;
+ return true;
+}
+async function load(){
+ let loaded=false;
  try{
-  const x=JSON.parse(localStorage.getItem(KEY)||'{}');
-  if(Array.isArray(x.entries))db.entries=x.entries.map(e=>({...e,packageRate:Number.isFinite(Number(e.packageRate))?Number(e.packageRate):DEFAULT_PACKAGE_RATE,failureRate:Number.isFinite(Number(e.failureRate))?Number(e.failureRate):DEFAULT_FAILURE_RATE}));
-  if(x.payments&&typeof x.payments==='object')db.payments=x.payments;
-  if(x.settings&&typeof x.settings==='object')db.settings={packageRate:validRate(x.settings.packageRate,DEFAULT_PACKAGE_RATE),failureRate:validRate(x.settings.failureRate,DEFAULT_FAILURE_RATE)};
-  localStorage.setItem(KEY,JSON.stringify(db));
- }catch(e){console.warn('Não foi possível ler os dados',e)}
+  const raw=localStorage.getItem(KEY);
+  if(raw){const x=JSON.parse(raw);if(Array.isArray(x.entries)){db.entries=x.entries.map(e=>({...e,packageRate:validRate(e.packageRate,DEFAULT_PACKAGE_RATE),failureRate:validRate(e.failureRate,DEFAULT_FAILURE_RATE)}));if(x.payments&&typeof x.payments==='object')db.payments=x.payments;if(x.settings&&typeof x.settings==='object')db.settings={packageRate:validRate(x.settings.packageRate,DEFAULT_PACKAGE_RATE),failureRate:validRate(x.settings.failureRate,DEFAULT_FAILURE_RATE)};loaded=true}}
+ }catch(e){console.warn('Dados principais não puderam ser lidos; tentando recuperar cópia local.',e)}
+ if(!loaded){
+  try{const snapshots=await readLocalSnapshots();const latest=snapshots[0]?.data;if(latest&&Array.isArray(latest.entries)){db={entries:latest.entries,payments:latest.payments||{},settings:latest.settings||{packageRate:DEFAULT_PACKAGE_RATE,failureRate:DEFAULT_FAILURE_RATE}};localStorage.setItem(KEY,JSON.stringify(db));loaded=true;alert('Os dados principais não estavam disponíveis. O aplicativo recuperou a cópia de segurança local mais recente.')}}catch(e){console.warn('Não foi possível recuperar cópia local.',e)}
+ }
+ try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){console.warn('Não foi possível atualizar o armazenamento principal.',e)}
+ try{await saveLocalBackup()}catch(e){console.warn('Backup automático local indisponível.',e);const el=$('backupStatus');if(el)el.textContent='A cópia automática interna não está disponível neste navegador. Exporte um arquivo JSON regularmente.'}
 }
 function validRate(value,fallback){const n=Number(value);return Number.isFinite(n)&&n>=0?n:fallback}
-function persist(){localStorage.setItem(KEY,JSON.stringify(db));render()}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert('Não foi possível salvar no armazenamento principal deste aparelho. Exporte um backup JSON assim que possível.');console.error(e)}saveLocalBackup().catch(e=>{console.error('Falha no backup automático:',e);const el=$('backupStatus');if(el)el.textContent='Atenção: não foi possível atualizar a cópia interna. Exporte um arquivo JSON.'});render()}
 function monthOf(s){return s.slice(0,7)}
 function periodKey(date){const [y,m,d]=date.split('-').map(Number);return d<=15?`${y}-${String(m).padStart(2,'0')}-A`:`${y}-${String(m).padStart(2,'0')}-B`}
 function periodInfo(key){const [ys,ms,half]=key.split('-');let y=+ys,m=+ms;let start,end,payY=y,payM=m,payDay=25;if(half==='A'){start=1;end=15}else{start=16;end=new Date(y,m,0).getDate();const nxt=new Date(y,m,1);payY=nxt.getFullYear();payM=nxt.getMonth()+1;payDay=10}return {key,startDate:`${ys}-${ms}-${String(start).padStart(2,'0')}`,endDate:`${ys}-${ms}-${String(end).padStart(2,'0')}`,label:`${String(start).padStart(2,'0')} a ${String(end).padStart(2,'0')}/${ms}/${ys}`,pay:`${String(payDay).padStart(2,'0')}/${String(payM).padStart(2,'0')}/${payY}`,title:half==='A'?'1ª quinzena':'2ª quinzena'}}
@@ -147,11 +178,14 @@ $('settingsForm').addEventListener('submit',ev=>{
  if(!Number.isFinite(packageRate)||packageRate<0||!Number.isFinite(failureRate)||failureRate<0){alert('Informe valores válidos, iguais ou maiores que zero.');return}
  db.settings={packageRate,failureRate};persist();$('settingsStatus').textContent=`Configurações salvas. Próximos lançamentos: ${money(packageRate)} por pacote e ${money(failureRate)} por falha.`;calc();alert('Configurações salvas! Elas serão aplicadas somente aos próximos lançamentos.')
 });
+$('backupNowBtn').onclick=async()=>{const b=$('backupNowBtn');b.disabled=true;b.textContent='Salvando…';try{await saveLocalBackup();alert('Cópia de segurança local criada com sucesso!')}catch(e){alert('Não foi possível criar a cópia local. Exporte o arquivo JSON como alternativa.');console.error(e)}finally{b.disabled=false;b.textContent='Criar cópia local agora'}};
 $('exportBtn').onclick=()=>{const blob=new Blob([JSON.stringify(db,null,2)],{type:'application/json'});download(blob,`backup-entregas-${dateLocal()}.json`)};
 $('csvBtn').onclick=()=>{const rows=[['Data','Pacotes','Paradas','Falhas','Valor por pacote (R$)','Desconto por falha (R$)','Valor (R$)','Quinzena','Previsão pagamento','Recebido'],...db.entries.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(e=>{const k=periodKey(e.date),p=periodInfo(k);return [e.date,e.packages,e.stops,e.failures,Number(e.packageRate??DEFAULT_PACKAGE_RATE).toFixed(2).replace('.',','),Number(e.failureRate??DEFAULT_FAILURE_RATE).toFixed(2).replace('.',','),dailyEarning(e).toFixed(2).replace('.',','),p.title,p.pay,db.payments[k]?'Sim':'Não']})];const csv='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(';')).join('\n');download(new Blob([csv],{type:'text/csv;charset=utf-8'}),`entregas-${dateLocal()}.csv`)};
 function download(blob,name){const a=document.createElement('a'),url=URL.createObjectURL(blob);a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 $('importFile').addEventListener('change',async ev=>{const f=ev.target.files[0];if(!f)return;try{const x=JSON.parse(await f.text());if(!Array.isArray(x.entries)||!x.payments||typeof x.payments!=='object')throw Error();if(!confirm('Isso substituirá todos os lançamentos atuais. Continuar?'))return;db={entries:x.entries.map(e=>({...e,packageRate:validRate(e.packageRate,DEFAULT_PACKAGE_RATE),failureRate:validRate(e.failureRate,DEFAULT_FAILURE_RATE)})),payments:x.payments,settings:{packageRate:validRate(x.settings?.packageRate,DEFAULT_PACKAGE_RATE),failureRate:validRate(x.settings?.failureRate,DEFAULT_FAILURE_RATE)}};persist();showSettings();alert('Backup restaurado com sucesso.')}catch(e){alert('Arquivo inválido. Selecione um backup JSON exportado por este aplicativo.')}ev.target.value=''});
-load();$('monthFilter').value=dateLocal().slice(0,7);$('date').value=dateLocal();showSettings();calc();render();
+$('monthFilter').value=dateLocal().slice(0,7);$('date').value=dateLocal();showSettings();calc();render();load().then(()=>{showSettings();calc();render()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveLocalBackup().catch(e=>console.warn('Backup ao sair indisponível:',e))});
+window.addEventListener('pagehide',()=>{saveLocalBackup().catch(e=>console.warn('Backup ao fechar indisponível:',e))});
 if('serviceWorker' in navigator && location.protocol!=='file:'){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}))}
 </script>
 </body></html>
